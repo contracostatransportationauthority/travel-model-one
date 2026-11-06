@@ -122,6 +122,9 @@ c:\windows\system32\Robocopy.exe /E "%BCM_INPUTS_SHELF%\trn"                    
 :: Copy TEP inputs
 c:\windows\system32\Robocopy.exe /E "%BCM_INPUTS_TEP%"                                     		INPUT
 
+:: Copy TEP Metrics
+mkdir CTRAMP\scripts\tep
+c:\windows\system32\Robocopy.exe /E "%GITHUB_DIR%\utilities\tep"   CTRAMP\scripts\tep
 
 :: ------------------------------------------------------------------------------------------------------
 ::
