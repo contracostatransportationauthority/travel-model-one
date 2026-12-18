@@ -7,7 +7,7 @@
 
 
 		  ; Seamless transit inside Contra Costa County    
-		  ; Kirker Pass named project, just include Kirker Pass hub
+		  ; Kirker Pass named project, just include 4 mobility hubs along TPC from Walnut creek to Pittsburg via kirker pass road
 		  ; El Cerrito del Norte BART (the only CC seamless node with WAITTIME=3)
 		  ; factor MAXWAITTIME=3, NODES=3097281, 3013083
 		
@@ -35,7 +35,7 @@
 		  ; Pittsburg/Bay Point BART
 		  ; 3097273, 3062566,
 		  ; Pittsburg Center 
-		  ; 3097287, 3071779,   
+		   3097287, 3071779,   
 		  ; Pleasant Hill/Contra Costa Centre BART		  	   
 		  ; 3097276, 3068061,   
 		  ; Richmond BART/Amtrak
@@ -45,7 +45,7 @@
 		  ; San Ramon Transit Center 
 		  ; 3019059, 
 		  ; Walnut Creek BART		   
-		  ; 3065196, 3097277, 
+		   3065196, 3097277, 
 		  ; Brentwood Park & Ride
 		  ; 3040351,
 		  ; Pacheco Blvd / Blum Rd		   
@@ -55,7 +55,7 @@
 		  ; Hercules Transit Center		   
 		  ; 3029366,
 		  ; Shadelands / N Wiget Ln
-		  ; 3009925,  
+		   3009925,  
 		  ; Richmond Parkway Transit Center
 		  ; 3052384, 
 		  ; North Concord/Martinez BART
