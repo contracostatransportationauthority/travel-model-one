@@ -41,3 +41,40 @@ def calculate_mode_share(individual, joint, taz_filters):
     result.columns.name = None
     result["Total_Share"] = result[list(MODE_ORDER)].sum(axis=1)
     return result
+
+
+def calculate_mode_total(trips, taz_filters):
+    trips = trips.rename(columns={"da": "DA", "sr2": "SR2", "sr3": "SR3"})
+    trips['SR2']=trips['SR2']/2
+    trips['SR3']=trips['SR3']/3.25
+
+    lookup = category_from_one_hot(taz_filters, "RTPC").rename(columns={"TAZ": "orig"})
+    trips = trips.merge(lookup, on="orig", how="left", validate="many_to_one")
+    trips = trips.loc[trips["RTPC"].notna()]
+
+    # Time-period totals by RTPC
+    result = (
+        trips.groupby(["RTPC", "Time Period"], as_index=False)[["DA", "SR2", "SR3"]]
+        .sum()
+    )
+
+    # Daily total for each RTPC
+    daily = (
+        result.groupby("RTPC", as_index=False)[["DA", "SR2", "SR3"]]
+        .sum()
+    )
+    daily["Time Period"] = "Daily"
+
+    result = pd.concat([result, daily], ignore_index=True)
+
+    # Countywide totals by time period, including Daily
+    countywide = (
+        result.groupby("Time Period", as_index=False)[["DA", "SR2", "SR3"]]
+        .sum()
+    )
+    countywide["RTPC"] = COUNTYWIDE_LABEL
+
+    result = pd.concat([result, countywide], ignore_index=True)
+    result['Total Vehicle Trips']=result[[ "DA", "SR2", "SR3"]].sum(axis=1)
+
+    return result[["RTPC", "Time Period", "DA", "SR2", "SR3",'Total Vehicle Trips']]

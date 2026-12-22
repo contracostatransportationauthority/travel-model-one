@@ -1,16 +1,17 @@
 import argparse
 import pandas as pd
+import numpy as np
 from tep_metrics.core.config import load_config, resolve_path
 from tep_metrics.io.loaders import (
     load_prepared_highway_network, load_prepared_highway_geodata,
-    load_trip_tables, load_filtered_time_skims, load_active_distances,
+    load_trip_tables, load_filtered_time_skims, load_active_distances,load_vehicle_trips
 )
-from tep_metrics.metrics.highway import calculate_network_vmt, calculate_freeway_delay, calculate_freeway_speed
+from tep_metrics.metrics.highway import calculate_network_vmt, calculate_freeway_delay, calculate_freeway_speed, calculate_delay, calculate_network_delay,calculate_person_delay
 from tep_metrics.metrics.travel_times import build_route_pairs, prepare_trip_mode_counts, calculate_best_travel_times
 from tep_metrics.metrics.schools import select_school_area_links, calculate_school_measures
 from tep_metrics.metrics.vmt_rates import calculate_vmt_rates
 from tep_metrics.metrics.active_transportation import calculate_active_transportation
-from tep_metrics.metrics.mode_share import calculate_mode_share
+from tep_metrics.metrics.mode_share import calculate_mode_share, calculate_mode_total
 from tep_metrics.core.input_availability import missing_metric_inputs
 
 
@@ -75,9 +76,18 @@ def run_ctp_metrics(config):
     if metric_enabled(config, 'network_vmt'):
         result, _ = calculate_network_vmt(network)
         write_result(result, output_dir / metrics['network_vmt']['output_file'])
+    if metric_enabled(config, 'network_delay'):
+        result, _ = calculate_network_delay(network)
+        write_result(result, output_dir / metrics['network_delay']['output_file'])
+    if metric_enabled(config, 'person_delay'):
+        result, _ = calculate_person_delay(network)
+        write_result(result, output_dir / metrics['person_delay']['output_file'])
     if metric_enabled(config, 'freeway_delay'):
         result = calculate_freeway_delay(network)
         write_result(result, output_dir / metrics['freeway_delay']['output_file'])
+    if metric_enabled(config, 'all_delay'):
+        result = calculate_delay(network)
+        write_result(result, output_dir / metrics['all_delay']['output_file'])
     if metric_enabled(config, 'freeway_speed'):
         result = calculate_freeway_speed(network)
         write_result(result, output_dir / metrics['freeway_speed']['output_file'])
@@ -91,6 +101,7 @@ def run_ctp_metrics(config):
             resolve_path(config, 'joint_trips'),
             usecols=['orig_taz', 'dest_taz', 'depart_hour', 'trip_mode'],
         )
+        indiv_result={}
         for period, hours in travel_config['periods'].items():
             counts = prepare_trip_mode_counts(individual, joint, route_pairs, hours[0], hours[1])
             skim_path = resolve_path(config, 'time_skims_by_period', period)
@@ -98,6 +109,9 @@ def run_ctp_metrics(config):
             result = calculate_best_travel_times(counts, skims, route_pairs)
             result.insert(1, 'TOD', period)
             write_result(result, output_dir / travel_config['output_file'].format(period=period))
+            indiv_result[period] = result
+        all_travel_time=pd.concat(indiv_result.values(), ignore_index=True)
+        write_result(all_travel_time, output_dir / travel_config['groupde_output_file'])
 
     school_config = metrics.get('school_area', {})
     if metric_enabled(config, 'school_area'):
@@ -146,13 +160,17 @@ def run_ctp_metrics(config):
         taz_filters = pd.read_csv(resolve_path(config, 'taz_filter'))
         result = calculate_mode_share(individual, joint, taz_filters)
         write_result(result, output_dir / mode_config['output_file'])
+        
+        vehicle_trips = load_vehicle_trips(config)
+        vehicle_trip_totals = calculate_mode_total(vehicle_trips, taz_filters)
+        write_result(vehicle_trip_totals, output_dir / mode_config['total_output_file'])
 
 
 def run_accessibility_and_transit_metrics(config):
     """Run the accessibility and transit metrics from the original package."""
     # These dependencies stay lazy so a new-metrics-only run does not require
     # DBF or transit-assignment packages and inputs.
-    from tep_metrics.core.constants import COUNTY_CODES, EXCLUDED_TRANSIT_MODES
+    from tep_metrics.core.constants import COUNTY_CODES, ACCESS_MODES , FERRY_MODES , LIGHT_RAIL_MODES , HEAVY_RAIL_MODES , COMMUTER_RAIL_MODES ,EXCLUDED_TRANSIT_MODES
     from tep_metrics.core.filters import add_taz_filters, apply_filters
     from tep_metrics.io.loaders import (
         load_taz_data, load_time_skims, load_transit_mode_line,
@@ -251,6 +269,7 @@ def run_accessibility_and_transit_metrics(config):
         delay = calculate_link_ivd(EXCLUDED_TRANSIT_MODES, transit_links, highway, mode_line)
         delay = apply_filters(delay, delay_config.get('filters', {}))
         delay = delay.groupby(delay_config['group_by'], as_index=False).agg(**{'Total In-Vehicle Hours of Delay': ('Total In-Vehicle Hours of Delay', 'sum'), 'Boardings': ('Boardings', 'sum')})
+        delay['Per Person IVD (minutes)'] = 60 * delay['Total In-Vehicle Hours of Delay']/delay['Boardings']
         write_metric(delay, config, delay_config['output_file'])
     boarding_config = metrics['transit_boarding']
     if metric_enabled(config, 'transit_boarding'):
@@ -258,14 +277,24 @@ def run_accessibility_and_transit_metrics(config):
         highway = load_highway_network(config)
         mode_line = load_transit_mode_line(config)
         mode_line.loc[mode_line['Technology'].eq('Cable Car'), 'Technology'] = 'Bus'
-        delay = calculate_link_ivd(EXCLUDED_TRANSIT_MODES, transit_links, highway, mode_line)
+        if boarding_config['exclude_modes']=="access_only":
+            excluded_mode = ACCESS_MODES
+        elif boarding_config['exclude_modes']=="no_ferry":
+            excluded_mode = ACCESS_MODES + FERRY_MODES 
+        else:
+            excluded_mode = EXCLUDED_TRANSIT_MODES
+        delay = calculate_link_ivd(excluded_mode, transit_links, highway, mode_line)
+        delay['COUNTY']=np.where(delay['A']==9800500, "Contra Costa", delay['COUNTY'])
+        #write_metric(delay, config, 'all_links_before_filter.csv')
         delay = apply_filters(delay, boarding_config.get('filters', {}))
+        write_metric(delay, config, 'all_links_after_filter.csv')
         stop_filter = load_transit_stop_filter(config)
         boardings, boardings_by_stop = calculate_boarding_summaries(
             delay,
             boarding_config['group_by'],
+            boarding_config['stop_group_by'],
             boarding_config['pivot_index'],
-            stop_filter['stops'],
+            stop_filter,
         )
         write_metric(boardings, config, boarding_config['boarding_output_file'])
         write_metric(

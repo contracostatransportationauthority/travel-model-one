@@ -10,6 +10,16 @@ from tep_metrics.io.validation import require_columns
 def load_taz_data(config):
     return pd.read_csv(resolve_path(config, "scenario_taz_data"))
 
+def load_vehicle_trips(config):
+    frames = []
+
+    for period in config["run"]["time_periods"]:
+        filename = resolve_path(config, "vehicle_trips_file", period=period)
+        frame = pd.read_csv(filename, usecols=["orig", "dest", "da", "sr2", "sr3"])
+        frame["Time Period"] = period
+        frames.append(frame)
+
+    return pd.concat(frames, ignore_index=True)
 
 def load_time_skims(config):
     return pd.read_csv(resolve_path(config, "accessibility_time_skims"))
@@ -102,7 +112,7 @@ def load_prepared_highway_network(filename, layer=None):
     required = ["A", "B", "DISTANCE", "FFS", "RTPC", "ROADWAY", "NAME"]
     for period in periods:
         required.extend([
-            f"CSPD_{period}", f"VOL_PAX_VEH_{period}",
+            f"CSPD_{period}", f"VOL_PAX_VEH_{period}",f"VOL_PAX_PER_{period}",
             f"VOL_SM_{period}", f"VOL_HV_{period}",
         ])
     require_columns(network, required, "prepared highway network")

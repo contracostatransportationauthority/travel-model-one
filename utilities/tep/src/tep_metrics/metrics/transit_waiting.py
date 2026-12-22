@@ -12,4 +12,5 @@ def calculate_waiting_time(waiting_taz, taz_data, group_by, zone_column="ZONE"):
         columns = [f"{period} Init wait hours", f"{period} Xfer wait hours"]
         if all(c in grouped.columns for c in columns):
             grouped[f"Total {period} Waiting Time (Hours)"] = grouped[columns].sum(axis=1)
-    return grouped
+    return grouped[['COUNTY',"Transit Mode","Access","Total AM Waiting Time (Hours)","Total PM Waiting Time (Hours)","Total MD Waiting Time (Hours)",
+                    "Total EA Waiting Time (Hours)","Total EV Waiting Time (Hours)","Total Daily Waiting Time (Hours)"]]

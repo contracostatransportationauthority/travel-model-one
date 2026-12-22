@@ -1,14 +1,76 @@
-@echo off
+@echo on
 setlocal EnableExtensions EnableDelayedExpansion
 
 cd /d %~dp0
 
 if not exist logs mkdir logs
 
-set LOGFILE=logs\scenario_metrics.log
-set CONFIG_FILE=config\scenario_metrics.json
+set "LOGFILE=logs\scenario_metrics.log"
+set "CONFIG_FILE=config\scenario_metrics.json"
 for %%I in ("%~dp0.") do set "METRICS_PROJECT=%%~fI"
 set "PYTHONPATH=%METRICS_PROJECT%\src"
+set "UV_EXE=%METRICS_PROJECT%\tools\uv.exe"
+:: Start the cube cluster
+
+::Run the batch file
+:: =============================================================================
+:: Packaged uv and project environment
+::
+:: uv.exe must be distributed at tools\uv.exe. The .venv directory must not be
+:: copied between machines or scenario folders. uv creates or updates the local
+:: .venv from pyproject.toml and uv.lock on the target machine.
+:: =============================================================================
+
+if not exist "%UV_EXE%" (
+    echo ERROR: Packaged uv executable was not found:
+    echo   %UV_EXE%
+    echo.
+    echo Expected location:
+    echo   %METRICS_PROJECT%\tools\uv.exe
+    pause
+    exit /b 1
+)
+
+if not exist "%METRICS_PROJECT%\pyproject.toml" (
+    echo ERROR: pyproject.toml was not found:
+    echo   %METRICS_PROJECT%\pyproject.toml
+    pause
+    exit /b 1
+)
+
+if not exist "%METRICS_PROJECT%\uv.lock" (
+    echo ERROR: uv.lock was not found:
+    echo   %METRICS_PROJECT%\uv.lock
+    pause
+    exit /b 1
+)
+
+echo Using packaged uv:
+echo   %UV_EXE%
+"%UV_EXE%" --version
+if errorlevel 1 (
+    echo.
+    echo ERROR: Packaged uv could not be started.
+    pause
+    exit /b 1
+)
+
+echo.
+echo Preparing the local TEP Python environment...
+"%UV_EXE%" sync --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked
+if errorlevel 1 (
+    echo.
+    echo ERROR: uv could not create or synchronize the TEP Python environment.
+    echo.
+    echo If .venv was copied from another machine or folder, delete:
+    echo   %METRICS_PROJECT%\.venv
+    echo and run this batch file again.
+    pause
+    exit /b 1
+)
+
+echo TEP Python environment is ready.
+echo.
 
 :: =============================================================================
 :: Prerequisites
@@ -42,9 +104,9 @@ set "PYTHONPATH=%METRICS_PROJECT%\src"
 :: stops if the JSON requests a different iteration.
 :: =============================================================================
 
-for /f "usebackq delims=" %%I in (`uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python -c "from tep_metrics.core.config import load_config; print(load_config(r'%CONFIG_FILE%')['_scenario_dir'])"`) do set "SCENARIO_DIR=%%I"
-for /f "usebackq delims=" %%I in (`uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python -c "from tep_metrics.core.config import load_config; print(load_config(r'%CONFIG_FILE%')['run']['iteration'])"`) do set "MODEL_ITERATION=%%I"
+for /f "usebackq delims=" %%I in (`tools\uv.exe run --locked python -c "from tep_metrics.core.config import load_config; print(load_config(r'config\scenario_metrics.json')['_scenario_dir'])"`) do set "SCENARIO_DIR=%%I"
 
+for /f "usebackq delims=" %%I in (`tools\uv.exe run --locked python -c "from tep_metrics.core.config import load_config; print(load_config(r'config\scenario_metrics.json')['run']['iteration'])"`) do set "MODEL_ITERATION=%%I"
 if not defined SCENARIO_DIR (
     echo ERROR: Could not resolve paths.scenario_dir from %CONFIG_FILE%.
     pause
@@ -104,17 +166,17 @@ if /I not "%MODEL_ITERATION%"=="iter3" (
     exit /b 1
 )
 
-uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group core_summaries >nul 2>&1
+"%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group core_summaries >nul 2>&1
 if errorlevel 1 (set "CORE_READY=0") else (set "CORE_READY=1")
-uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group highway_exports >nul 2>&1
+"%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group highway_exports >nul 2>&1
 if errorlevel 1 (set "HIGHWAY_EXPORTS_READY=0") else (set "HIGHWAY_EXPORTS_READY=1")
-uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group highway_network >nul 2>&1
+"%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group highway_network >nul 2>&1
 if errorlevel 1 (set "HIGHWAY_NETWORK_READY=0") else (set "HIGHWAY_NETWORK_READY=1")
-uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group transit_sequences >nul 2>&1
+"%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group transit_sequences >nul 2>&1
 if errorlevel 1 (set "TRANSIT_SEQ_READY=0") else (set "TRANSIT_SEQ_READY=1")
-uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group transit_waiting >nul 2>&1
+"%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group transit_waiting >nul 2>&1
 if errorlevel 1 (set "TRANSIT_WAIT_READY=0") else (set "TRANSIT_WAIT_READY=1")
-uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group nonmotorized >nul 2>&1
+"%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\check_inputs.py --config "%CONFIG_FILE%" --group nonmotorized >nul 2>&1
 if errorlevel 1 (set "NONMOT_READY=0") else (set "NONMOT_READY=1")
 
 if "%CORE_READY%"=="0" (
@@ -123,11 +185,11 @@ if "%CORE_READY%"=="0" (
         pause
         exit /b 1
     )
-    if not exist "%R_HOME%\bin\x64\Rscript.exe" (
-        echo ERROR: Rscript was not found under R_HOME: %R_HOME%
-        pause
-        exit /b 1
-    )
+	if not exist "%R_HOME%\Rscript.exe" (
+		echo ERROR: Rscript was not found under R_HOME: %R_HOME%
+		pause
+		exit /b 1
+	)
     echo Using R_HOME: %R_HOME%
     echo Using R_LIB:  %R_LIB%
 )
@@ -151,20 +213,15 @@ if "%NEED_CUBE%"=="1" (
     echo Using CUBE runner: %RUNTPP_EXE%
 )
 
-set "CORE_SUMMARIES_BAT=%SCENARIO_DIR%\CTRAMP\model-files\RunCoreSummaries.bat"
-if not exist "!CORE_SUMMARIES_BAT!" (
-    for %%I in ("%~dp0..\..\model-files\RunCoreSummaries.bat") do set "CORE_SUMMARIES_BAT=%%~fI"
-)
 for %%I in ("%~dp0preprocessing\cube\export_highway_assignment_dbfs.job") do set "EXPORT_HIGHWAY_JOB=%%~fI"
 for %%I in ("%~dp0preprocessing\cube\convert_trnlinks.job") do set "CONVERT_TRNLINKS_JOB=%%~fI"
 for %%I in ("%~dp0preprocessing\cube\sum_transit_times.job") do set "SUM_TRANSIT_TIMES_JOB=%%~fI"
 for %%I in ("%~dp0preprocessing\cube\export_nonmotorized_distances.job") do set "EXPORT_NONMOT_JOB=%%~fI"
+for %%I in ("%~dp0preprocessing\cube\SkimsDatabase.job") do set "EXPORT_SKIMS_JOB=%%~fI"
+for %%I in ("%~dp0preprocessing\cube\tallyVehicleTrip.job") do set "EXPORT_VEHICLE_TRIPS_JOB=%%~fI"
+set SAMPLESHARE=0.15
 
-if not exist "%CORE_SUMMARIES_BAT%" (
-    echo ERROR: Core Summaries runner not found: %CORE_SUMMARIES_BAT%
-    pause
-    exit /b 1
-)
+set "CORE_SUMMARIES_BAT=%SCENARIO_DIR%\RunCoreSummaries.bat"
 
 if not exist "%EXPORT_HIGHWAY_JOB%" (
     echo ERROR: Highway DBF export job not found: %EXPORT_HIGHWAY_JOB%
@@ -189,7 +246,38 @@ if not exist "%EXPORT_NONMOT_JOB%" (
     pause
     exit /b 1
 )
+if not exist "!CORE_SUMMARIES_BAT!" (
+    for %%I in ("%~dp0..\..\model-files\RunCoreSummaries.bat") do set "CORE_SUMMARIES_BAT=%%~fI"
+)
 
+if not exist "%CORE_SUMMARIES_BAT%" (
+    echo ERROR: Core Summaries runner not found: %CORE_SUMMARIES_BAT%
+    pause
+    exit /b 1
+)
+:: =============================================================================
+:: Start CUBE Cluster nodes
+:: =============================================================================
+
+echo Starting CUBE Cluster nodes 1-64...
+echo Cluster working directory: %CD%
+echo Cluster process ID: CTRAMP
+
+where Cluster >nul 2>&1
+if errorlevel 1 (
+    echo.
+    echo ERROR: CUBE Cluster executable was not found on PATH.
+    echo.
+    echo TPP_PATH:
+    echo   %TPP_PATH%
+    popd
+    pause
+    exit /b 1
+)
+
+
+echo CUBE Cluster startup command completed.
+echo.
 echo =====================================
 echo Preparing Scenario Metric Inputs
 echo =====================================
@@ -200,29 +288,13 @@ call :capture_time WORKFLOW_START
 
 pushd "%SCENARIO_DIR%"
 
-echo [1/7] Running Core Summaries...
-call :capture_time STEP_START
-if "%CORE_READY%"=="1" (
-    echo Reusing existing Core Summary metric inputs.
-) else (
-    call "%CORE_SUMMARIES_BAT%"
-    if errorlevel 1 (
-        echo.
-        echo ERROR: Core Summaries failed.
-        popd
-        pause
-        exit /b 1
-    )
-)
-call :report_elapsed STEP_START "Step 1 elapsed"
-
-echo.
-echo [2/7] Exporting highway assignment DBFs and geometry with CUBE...
+echo [1/9] Exporting highway assignment DBFs and geometry with CUBE...
 call :capture_time STEP_START
 if "%HIGHWAY_EXPORTS_READY%"=="1" (
     echo Reusing existing highway DBFs and period geometry shapefiles.
 ) else (
     if not exist "tep_metrics\intermediate" mkdir "tep_metrics\intermediate"
+	Cluster "CTRAMP" 1-5 Start Exit
     "%RUNTPP_EXE%" "%EXPORT_HIGHWAY_JOB%"
     if errorlevel 1 (
         echo.
@@ -232,16 +304,109 @@ if "%HIGHWAY_EXPORTS_READY%"=="1" (
         exit /b 1
     )
 )
+call :report_elapsed STEP_START "Step 1 elapsed"
+echo.
+
+set "NEED_SKIMS_DATABASE=0"
+echo [2/9] Checking highway skim databases...
+call :capture_time STEP_START
+
+for %%P in (EA AM MD PM EV) do (
+    if not exist "database\TimeSkimsDatabase%%P.csv" (
+        echo Missing: database\TimeSkimsDatabase%%P.csv
+        set "NEED_SKIMS_DATABASE=1"
+    )
+)
+for %%P in (EA AM MD PM EV) do (
+    if not exist "database\DistanceSkimsDatabase%%P.csv" (
+        echo Missing: database\DistanceSkimsDatabase%%P.csv
+        set "NEED_SKIMS_DATABASE=1"
+    )
+)
+for %%P in (EA AM MD PM EV) do (
+    if not exist "database\CostSkimsDatabase%%P.csv" (
+        echo Missing: database\CostSkimsDatabase%%P.csv
+        set "NEED_SKIMS_DATABASE=1"
+    )
+)
+for %%P in (EA AM MD PM EV) do (
+    if not exist "database\ActiveTimeSkimsDatabase%%P.csv" (
+        echo Missing: database\ActiveTimeSkimsDatabase%%P.csv
+        set "NEED_SKIMS_DATABASE=1"
+    )
+)
+
+if "!NEED_SKIMS_DATABASE!"=="0" (
+    echo All highway skim database files already exist.
+    echo Skipping SKIMS_DATABASE.job.
+) else (
+    echo.
+    echo One or more highway skim database files are missing.
+    echo Running SKIMS_DATABASE.job...
+	Cluster "CTRAMP" 1-64 Start Exit
+
+    "%RUNTPP_EXE%" "%EXPORT_SKIMS_JOB%"
+
+    if errorlevel 1 (
+        echo.
+        echo ERROR: SKIMS_DATABASE.job failed.
+        popd
+        pause
+        exit /b 1
+    )
+
+    echo.
+    echo SKIMS_DATABASE.job completed successfully.
+)
+
 call :report_elapsed STEP_START "Step 2 elapsed"
 
 echo.
-echo [3/7] Building the five-period RTPC highway GeoPackage...
+
+echo [3/9] Checking trips databases...
+call :capture_time STEP_START
+set "NEED_TRIPS_DATABASE=0"
+for %%P in (EA AM MD PM EV) do (
+    if not exist "database\vehicleTrips%%P.csv" (
+        echo Missing: database\vehicleTrips%%P.csv
+        set "NEED_TRIPS_DATABASE=1"
+    )
+)
+
+if "!NEED_TRIPS_DATABASE!"=="0" (
+    echo All trip database files already exist.
+    echo Skipping tallyVehicleTrips.job.
+) else (
+    echo.
+    echo One or more highway skim database files are missing.
+    echo Running tallyVehicleTrips.job...
+	Cluster "CTRAMP" 1-5 Start Exit
+
+    "%RUNTPP_EXE%" "%EXPORT_VEHICLE_TRIPS_JOB%"
+
+    if errorlevel 1 (
+        echo.
+        echo ERROR: tallyVehicleTrips.job failed.
+        popd
+        pause
+        exit /b 1
+    )
+
+    echo.
+    echo tallyVehicleTrips.job completed successfully.
+)
+
+call :report_elapsed STEP_START "Step 3 elapsed"
+
+echo.
+
+echo [4/9] Building the five-period RTPC highway GeoPackage...
 call :capture_time STEP_START
 if "%HIGHWAY_NETWORK_READY%"=="1" (
     echo Reusing existing RTPC highway GeoPackage.
 ) else (
     popd
-    uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\build_highway_network.py --config "%CONFIG_FILE%"
+    "%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python preprocessing\build_highway_network.py --config "%CONFIG_FILE%"
     if errorlevel 1 (
         echo.
         echo ERROR: RTPC highway GeoPackage preprocessing failed.
@@ -250,14 +415,15 @@ if "%HIGHWAY_NETWORK_READY%"=="1" (
     )
     pushd "%SCENARIO_DIR%"
 )
-call :report_elapsed STEP_START "Step 3 elapsed"
+call :report_elapsed STEP_START "Step 4 elapsed"
 
 echo.
-echo [4/7] Creating transit SEQ conversion files with CUBE...
+echo [5/9] Creating transit SEQ conversion files with CUBE...
 call :capture_time STEP_START
 if "%TRANSIT_SEQ_READY%"=="1" (
     echo Reusing existing transit sequence CSVs.
 ) else (
+	Cluster "CTRAMP" 1-5 Start Exit
     "%RUNTPP_EXE%" "%CONVERT_TRNLINKS_JOB%"
     if errorlevel 1 (
         echo.
@@ -267,16 +433,17 @@ if "%TRANSIT_SEQ_READY%"=="1" (
         exit /b 1
     )
 )
-call :report_elapsed STEP_START "Step 4 elapsed"
+call :report_elapsed STEP_START "Step 5 elapsed"
 
 echo.
-echo [5/7] Summarizing transit waiting times with CUBE...
+echo [6/9] Summarizing transit waiting times with CUBE...
 call :capture_time STEP_START
 if "%TRANSIT_WAIT_READY%"=="1" (
     echo Reusing existing transit waiting-time CSV.
 ) else (
     if not exist metrics mkdir metrics
     del /q "metrics\transit_times_by_acc_mode_egr_taz*.csv" >nul 2>&1
+	Cluster "CTRAMP" 1-15 Start Exit
     "%RUNTPP_EXE%" "%SUM_TRANSIT_TIMES_JOB%"
     if errorlevel 1 (
         echo.
@@ -292,10 +459,10 @@ if "%TRANSIT_WAIT_READY%"=="1" (
         exit /b 1
     )
 )
-call :report_elapsed STEP_START "Step 5 elapsed"
+call :report_elapsed STEP_START "Step 6 elapsed"
 
 echo.
-echo [6/7] Exporting nonmotorized distance skims with CUBE...
+echo [7/9] Exporting nonmotorized distance skims with CUBE...
 call :capture_time STEP_START
 if "%NONMOT_READY%"=="1" (
     echo Reusing existing nonmotorized-distance CSV.
@@ -323,14 +490,43 @@ if "%NONMOT_READY%"=="1" (
         exit /b 1
     )
 )
-call :report_elapsed STEP_START "Step 6 elapsed"
+call :report_elapsed STEP_START "Step 7 elapsed"
 
 popd
+:skip
+echo.
+echo [8/9] Running Core Summaries...
+call :capture_time STEP_START
+
+if "%CORE_READY%"=="1" (
+    echo Reusing existing Core Summary metric inputs.
+) else (
+    echo.
+    echo Running Core Summaries from scenario directory:
+    echo   %SCENARIO_DIR%
+    echo.
+
+    pushd "%SCENARIO_DIR%"
+
+    call "%CORE_SUMMARIES_BAT%"
+    set "CORE_EXIT_CODE=!ERRORLEVEL!"
+
+    popd
+
+    if not "!CORE_EXIT_CODE!"=="0" (
+        echo.
+        echo ERROR: Core Summaries failed with exit code !CORE_EXIT_CODE!.
+        pause
+        exit /b !CORE_EXIT_CODE!
+    )
+)
+
+call :report_elapsed STEP_START "Step 8 elapsed"
 
 echo.
-echo [7/7] Running Scenario Metrics...
+echo [9/9] Running Scenario Metrics...
 call :capture_time STEP_START
-uv run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python -m tep_metrics --config "%CONFIG_FILE%"
+"%UV_EXE%" run --directory "%METRICS_PROJECT%" --project "%METRICS_PROJECT%" --locked python -m tep_metrics --config "%CONFIG_FILE%"
 
 
 if errorlevel 1 (
@@ -339,7 +535,7 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-call :report_elapsed STEP_START "Step 7 elapsed"
+call :report_elapsed STEP_START "Step 9 elapsed"
 
 echo.
 echo Metrics completed successfully.
@@ -369,3 +565,4 @@ set "TIMER_SECONDS=0!TIMER_SECONDS!"
 set "TIMER_CENTISECONDS=0!TIMER_CENTISECONDS!"
 echo %~2: !TIMER_HOURS:~-2!:!TIMER_MINUTES:~-2!:!TIMER_SECONDS:~-2!.!TIMER_CENTISECONDS:~-2!
 exit /b 0
+:done

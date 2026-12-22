@@ -1,9 +1,10 @@
 """Build the five-period, RTPC-tagged highway GeoPackage used by TEP metrics.
 
-CUBE first exports all five final assignment networks as geometry shapefiles
-and DBF tables. This script performs the remaining
-portable preprocessing: it combines the periods, calculates passenger-vehicle
-volumes, assigns RTPCs by link midpoint, and writes the metric-ready GeoPackage.
+CUBE first exports the five final assignment networks as DBF tables. The
+loaded network shapefile (ccta_loadedNetwork_rtpc.shp) supplies link geometry.
+This script combines the periods, merges them onto that geometry, calculates
+passenger-vehicle volumes, assigns RTPCs by link midpoint, and writes the
+metric-ready GeoPackage.
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ PAX_VOLUME_COLUMNS = (
     "VOL_DA", "VOL_S2", "VOL_S3", "VOL_DAT", "VOL_S2T", "VOL_S3T",
     "VOL_DAAV", "VOL_S2AV", "VOL_S3AV",
 )
-STATIC_COLUMNS = ("FT", "DISTANCE", "FFS")
-DYNAMIC_COLUMNS = ("CSPD", "VOL_SM", "VOL_HV")
+STATIC_COLUMNS = ("FT", "DISTANCE",  "FFS")
+DYNAMIC_COLUMNS = ("VC","CSPD", "VOL_SM", "VOL_HV")
 
 
 def align_spatial_crs(
@@ -81,11 +82,12 @@ def combine_highway_periods(period_frames: dict[str, pd.DataFrame]) -> pd.DataFr
             raise ValueError(f"{period} highway network contains duplicate A-B links")
 
         frame["VOL_PAX_VEH"] = frame[list(PAX_VOLUME_COLUMNS)].sum(axis=1)
+        frame["VOL_PAX_PER"] = frame['VOL_DA']+frame['VOL_S2']*2+frame['VOL_S3']*3.25+frame['VOL_DAT']+frame['VOL_S2T']*2+frame['VOL_S3T']*3.25+frame['VOL_DAAV']+frame['VOL_S2AV']*2+frame['VOL_S3AV']*3.25
         static_frames.append(frame[["A", "B", *STATIC_COLUMNS]])
-        dynamic = frame[["A", "B", *DYNAMIC_COLUMNS, "VOL_PAX_VEH"]].copy()
+        dynamic = frame[["A", "B", *DYNAMIC_COLUMNS, "VOL_PAX_VEH","VOL_PAX_PER"]].copy()
         prepared[period] = dynamic.rename(columns={
             column: f"{column}_{period}"
-            for column in (*DYNAMIC_COLUMNS, "VOL_PAX_VEH")
+            for column in (*DYNAMIC_COLUMNS, "VOL_PAX_VEH", "VOL_PAX_PER")
         })
 
     static = pd.concat(static_frames, ignore_index=True).drop_duplicates(["A", "B"])
@@ -174,8 +176,8 @@ def build_highway_network(config: dict) -> Path:
             audit_output, index=False
         )
         warnings.warn(
-            f"Prepared highway network has {count} links omitted by all CUBE "
-            "geometry exports. They are retained for non-spatial and countywide "
+            f"Prepared highway network has {count} links omitted by the loaded "
+            "network shapefile. They are retained for non-spatial and countywide "
             f"metrics but excluded from spatial RTPC/school calculations. Audit: "
             f"{audit_output}",
             stacklevel=2,

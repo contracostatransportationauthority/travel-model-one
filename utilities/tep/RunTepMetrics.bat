@@ -10,9 +10,10 @@ setlocal EnableExtensions
 ::   <scenario>\RunTepMetrics.bat
 ::   <scenario>\CTRAMP\utilities\tep\runMetrics.bat
 :: =============================================================================
-
+call Set_Software_Dr.cmd
+call zoneSystem.cmd
 for %%I in ("%~dp0.") do set "TEP_SCENARIO_DIR=%%~fI"
-set "TEP_PROJECT=%TEP_SCENARIO_DIR%\CTRAMP\utilities\tep"
+set "TEP_PROJECT=%TEP_SCENARIO_DIR%\CTRAMP\scripts\tep"
 set "TEP_RUNNER=%TEP_PROJECT%\runMetrics.bat"
 
 if not exist "%TEP_RUNNER%" (

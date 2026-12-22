@@ -45,6 +45,63 @@ def calculate_network_vmt(network, periods=TOD_PERIODS):
     )
     return result.merge(freeway_result, on="RTPC", how="left").fillna(0), links
 
+def calculate_network_delay(network, periods=TOD_PERIODS):
+    """Return passenger/truck VHD by RTPC and countywide."""
+    links = network.copy()
+
+    delay_columns = []
+    for period in periods:
+        column = f"PAX_DELAY_{period}_HR"
+        speed = links[f"CSPD_{period}"]
+        valid = speed.gt(0) & links["FFS"].gt(0)
+        links[column] = np.where(
+            valid,
+            links[f"VOL_PAX_VEH_{period}"]
+            * links["DISTANCE"]
+            * (1 / speed - 1 / links["FFS"]),
+            np.nan,
+        )
+        links[column] = links[column].clip(lower=0)
+        delay_columns.append(column)
+        
+
+    links["PAX_DELAY_DAILY_HR"] = links[delay_columns].sum(axis=1, min_count=1)
+    result = _summary_rows(links, delay_columns)
+
+    freeway = links.loc[links["ROADWAY"].isin(["motorway", "motorway_link"])]
+    freeway_result = _summary_rows(freeway, delay_columns).rename(
+        columns={column: f"{column}_FREEWAY" for column in delay_columns}
+    )
+    return result.merge(freeway_result, on="RTPC", how="left").fillna(0), links
+
+def calculate_person_delay(network, periods=TOD_PERIODS):
+    """Return passenger/truck VHD by RTPC and countywide."""
+    links = network.copy()
+
+    delay_columns = []
+    for period in periods:
+        column = f"PAX_DELAY_{period}_PERSON_HR"
+        speed = links[f"CSPD_{period}"]
+        valid = speed.gt(0) & links["FFS"].gt(0)
+        links[column] = np.where(
+            valid,
+            links[f"VOL_PAX_PER_{period}"]
+            * links["DISTANCE"]
+            * (1 / speed - 1 / links["FFS"]),
+            np.nan,
+        )
+        links[column] = links[column].clip(lower=0)
+        delay_columns.append(column)
+        
+
+    links["PAX_PERSON_DELAY_DAILY_HR"] = links[delay_columns].sum(axis=1, min_count=1)
+    result = _summary_rows(links, delay_columns)
+
+    freeway = links.loc[links["ROADWAY"].isin(["motorway", "motorway_link"])]
+    freeway_result = _summary_rows(freeway, delay_columns).rename(
+        columns={column: f"{column}_FREEWAY" for column in delay_columns}
+    )
+    return result.merge(freeway_result, on="RTPC", how="left").fillna(0), links
 
 def calculate_freeway_delay(network, periods=TOD_PERIODS):
     """Return nonnegative passenger vehicle-hours of delay by freeway name."""
@@ -76,6 +133,32 @@ def calculate_freeway_delay(network, periods=TOD_PERIODS):
     return result
 
 
+def calculate_delay(network, periods=TOD_PERIODS):
+    """Return nonnegative passenger vehicle-hours of delay by freeway name."""
+    freeway = network.copy()
+
+    delay_columns = []
+    for period in periods:
+        column = f"PAX_DELAY_{period}_HR"
+        speed = freeway[f"CSPD_{period}"]
+        valid = speed.gt(0) & freeway["FFS"].gt(0)
+        freeway[column] = np.where(
+            valid,
+            freeway[f"VOL_PAX_VEH_{period}"]
+            * freeway["DISTANCE"]
+            * (1 / speed - 1 / freeway["FFS"]),
+            np.nan,
+        )
+        freeway[column] = freeway[column].clip(lower=0)
+        delay_columns.append(column)
+
+    freeway["PAX_DELAY_DAILY_HR"] = freeway[delay_columns].sum(axis=1, min_count=1)
+    result = (
+        freeway.groupby("NAME", dropna=False)[delay_columns + ["PAX_DELAY_DAILY_HR"]]
+        .sum(min_count=1)
+        .reset_index()
+    )
+    return result
 def calculate_freeway_speed(network):
     """Return AM/PM congested-to-free-flow ratios for freeway mainline links."""
     result = network.loc[network["ROADWAY"].eq("motorway"), [
